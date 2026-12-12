@@ -80,6 +80,7 @@ def preparer_contexte(points: list) -> tuple[str, list[dict]]:
                 "article": article,
                 "pages": pages_affichees,
                 "score": point.score,
+                "extrait": texte,
             }
         )
 
