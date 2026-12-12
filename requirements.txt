@@ -3,3 +3,5 @@ sentence-transformers
 qdrant-client
 PyMuPDF
 python-dotenv
+fastapi
+uvicorn[standard]
