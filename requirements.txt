@@ -5,3 +5,4 @@ PyMuPDF
 python-dotenv
 fastapi
 uvicorn[standard]
+redis
