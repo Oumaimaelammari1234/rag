@@ -1,25 +1,33 @@
-"""Relie la recherche Qdrant au LLM local Ollama pour un test RAG."""
+"""Relie la recherche hybride Qdrant au LLM local Ollama pour un test RAG."""
 
 import json
 import urllib.error
 import urllib.request
 
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 from sentence_transformers import SentenceTransformer
 
 
 QDRANT_URL = "http://127.0.0.1:6333"
 COLLECTION_NAME = "lois_marocaines"
+
 EMBEDDING_MODEL = "intfloat/multilingual-e5-base"
 VECTOR_SIZE = 768
+
+# Nombre de passages que l’on transmettra ensuite à Ollama.
 TOP_K = 5
+
+# Nombre de candidats recherchés par chaque méthode avant fusion.
+CANDIDATS_PAR_RECHERCHE = 20
 
 OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
 OLLAMA_MODEL = "qwen3:0.6b"
 
 
 def rechercher_passages(question: str, encodeur: SentenceTransformer) -> list:
-    """Encode la question puis récupère les passages les plus proches."""
+    """Combine la recherche vectorielle et la recherche BM25 dans Qdrant."""
+
+    # Recherche vectorielle : représentation du sens de la question.
     vecteur = encodeur.encode(
         "query: " + question,
         normalize_embeddings=True,
@@ -32,40 +40,67 @@ def rechercher_passages(question: str, encodeur: SentenceTransformer) -> list:
             f"(attendu : {VECTOR_SIZE})."
         )
 
-    resultat = QdrantClient(url=QDRANT_URL, timeout=30).query_points(
+    client = QdrantClient(url=QDRANT_URL, timeout=30)
+
+    # Recherche hybride :
+    # - le premier préchargement fait la recherche vectorielle ;
+    # - le second cherche les mots exacts avec BM25 sur le champ payload "text" ;
+    # - RRF fusionne les deux classements.
+    resultat = client.query_points(
         collection_name=COLLECTION_NAME,
-        query=vecteur,
+        prefetch=[
+            models.Prefetch(
+                query=vecteur,
+                limit=CANDIDATS_PAR_RECHERCHE,
+            ),
+            models.Prefetch(
+                query=models.TextQuery(text=question),
+                using="text",
+                limit=CANDIDATS_PAR_RECHERCHE,
+            ),
+        ],
+        query=models.FusionQuery(
+            fusion=models.Fusion.RRF,
+        ),
         limit=TOP_K,
         with_payload=True,
     )
+
     return resultat.points
 
 
 def preparer_contexte(points: list) -> tuple[str, list[dict]]:
-    """Crée les extraits transmis au LLM et les références à afficher."""
+    """Prépare les extraits pour Ollama et les références affichées à l’utilisateur."""
+
     blocs = []
     sources = []
 
-    for numero, point in enumerate(points, start=1):
+    for point in points:
         payload = point.payload or {}
         texte = payload.get("text", "")
+
         if not texte:
             continue
 
         document = payload.get("document", "Document non indiqué")
+
         article = (
             payload.get("article")
             or payload.get("article_title")
             or payload.get("titre_article")
             or "Article non indiqué"
         )
+
         pages = payload.get("pages") or payload.get("page") or "Page non indiquée"
+
         if isinstance(pages, list):
             pages_affichees = ", ".join(str(page) for page in pages)
         else:
             pages_affichees = str(pages)
 
-        source_id = f"S{numero}"
+        # Le numéro de source est attribué après vérification du texte.
+        source_id = f"S{len(sources) + 1}"
+
         blocs.append(
             f"[{source_id}]\n"
             f"Document : {document}\n"
@@ -73,12 +108,15 @@ def preparer_contexte(points: list) -> tuple[str, list[dict]]:
             f"Page(s) : {pages_affichees}\n"
             f"Texte : {texte}"
         )
+
         sources.append(
             {
                 "id": source_id,
                 "document": document,
                 "article": article,
                 "pages": pages_affichees,
+                # Le score est ici le score de fusion RRF,
+                # pas un pourcentage de confiance.
                 "score": point.score,
                 "extrait": texte,
             }
@@ -88,7 +126,8 @@ def preparer_contexte(points: list) -> tuple[str, list[dict]]:
 
 
 def demander_a_ollama(question: str, contexte: str) -> str:
-    """Envoie question et contexte à l'API locale Ollama."""
+    """Envoie la question et les passages récupérés à Ollama."""
+
     systeme = (
         "Tu es un assistant de recherche juridique sur le droit marocain du travail. "
         "Réponds en français, clairement et brièvement, uniquement à partir des extraits "
@@ -98,6 +137,7 @@ def demander_a_ollama(question: str, contexte: str) -> str:
         "dis clairement que le corpus ne contient pas assez d'information. "
         "Ne fabrique jamais de numéro d'article, de page ou de source."
     )
+
     utilisateur = (
         f"Question : {question}\n\n"
         f"Extraits retrouvés dans le corpus :\n{contexte}\n\n"
@@ -123,6 +163,7 @@ def demander_a_ollama(question: str, contexte: str) -> str:
         headers={"Content-Type": "application/json; charset=utf-8"},
         method="POST",
     )
+
     with urllib.request.urlopen(requete, timeout=300) as reponse:
         resultat = json.loads(reponse.read().decode("utf-8"))
 
@@ -131,24 +172,28 @@ def demander_a_ollama(question: str, contexte: str) -> str:
 
 def main() -> None:
     question = input("Pose ta question juridique : ").strip()
+
     if not question:
         raise SystemExit("La question ne peut pas être vide.")
 
     print(f"Chargement de l'encodeur {EMBEDDING_MODEL}…")
     encodeur = SentenceTransformer(EMBEDDING_MODEL)
 
-    print("Recherche des passages dans Qdrant…")
+    print("Recherche hybride dans Qdrant : vecteurs + BM25…")
     points = rechercher_passages(question, encodeur)
+
     if not points:
         print("Aucun passage retrouvé dans le corpus.")
         return
 
     contexte, sources = preparer_contexte(points)
+
     if not contexte:
         print("Les résultats Qdrant ne contiennent pas de texte exploitable.")
         return
 
     print(f"Envoi de {len(sources)} passage(s) à Ollama ({OLLAMA_MODEL})…")
+
     try:
         reponse = demander_a_ollama(question, contexte)
     except urllib.error.URLError as exc:
@@ -160,11 +205,12 @@ def main() -> None:
 
     print("\nRéponse :\n")
     print(reponse)
+
     print("\nPassages transmis comme sources :")
     for source in sources:
         print(
             f"[{source['id']}] {source['document']} — {source['article']} — "
-            f"page(s) {source['pages']} (score {source['score']:.4f})"
+            f"page(s) {source['pages']} (score RRF {source['score']:.4f})"
         )
 
 
