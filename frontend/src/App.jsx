@@ -44,7 +44,8 @@ function App() {
         {
           role: "assistant",
           content: data.answer,
-          sources: data.sources || [],
+          sources: Array.isArray(data.sources) ? data.sources : [],
+          refused: data.refused === true,
         },
       ]);
     } catch (error) {
@@ -152,8 +153,8 @@ function App() {
               </h1>
 
               <p className="welcome-copy">
-                Posez une question sur les textes juridiques du corpus.
-                Les réponses s’appuient sur des passages retrouvés et leurs
+                Posez une question sur les textes juridiques du corpus. Les
+                réponses s’appuient sur des passages retrouvés et leurs
                 références.
               </p>
 
@@ -202,7 +203,7 @@ function App() {
 
                     <p>{message.content}</p>
 
-                    {message.sources?.length > 0 && (
+                    {!message.refused && message.sources?.length > 0 && (
                       <div className="sources">
                         <div className="sources-heading">
                           <span>▤</span> Sources consultées
@@ -239,7 +240,7 @@ function App() {
 
                               <span className="source-score">
                                 {typeof source.score === "number"
-                                  ? `${(source.score * 100).toFixed(1)}%`
+                                  ? `RRF ${source.score.toFixed(4)}`
                                   : ""}
                               </span>
 

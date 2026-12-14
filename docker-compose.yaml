@@ -1,0 +1,64 @@
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+  api:
+    build: .
+    image: sysrag-backend:local
+    command:
+      ["python", "-m", "uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8001"]
+    env_file:
+      - .env
+    environment:
+      QDRANT_URL: "http://qdrant:6333"
+      REDIS_URL: "redis://redis:6379/0"
+      OLLAMA_CHAT_URL: "http://host.docker.internal:11434/api/chat"
+      MINIO_ENDPOINT: "host.docker.internal:9000"
+      HF_HOME: "/root/.cache/huggingface"
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    depends_on:
+      - qdrant
+      - redis
+    restart: unless-stopped
+
+  worker:
+    image: sysrag-backend:local
+    command: ["python", "worker_ingestion.py"]
+    env_file:
+      - .env
+    environment:
+      QDRANT_URL: "http://qdrant:6333"
+      REDIS_URL: "redis://redis:6379/0"
+      OLLAMA_CHAT_URL: "http://host.docker.internal:11434/api/chat"
+      MINIO_ENDPOINT: "host.docker.internal:9000"
+      HF_HOME: "/root/.cache/huggingface"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    depends_on:
+      - qdrant
+      - redis
+    restart: unless-stopped
+
+volumes:
+  qdrant_storage:
+    external: true
+    name: qdrant_storage
+  redis_data:
+  hf_cache:

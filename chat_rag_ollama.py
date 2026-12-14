@@ -1,5 +1,5 @@
 """Relie la recherche hybride Qdrant au LLM local Ollama pour un test RAG."""
-
+import os
 import json
 import urllib.error
 import urllib.request
@@ -8,7 +8,6 @@ from qdrant_client import QdrantClient, models
 from sentence_transformers import SentenceTransformer
 
 
-QDRANT_URL = "http://127.0.0.1:6333"
 COLLECTION_NAME = "lois_marocaines"
 
 EMBEDDING_MODEL = "intfloat/multilingual-e5-base"
@@ -20,8 +19,13 @@ TOP_K = 5
 # Nombre de candidats recherchés par chaque méthode avant fusion.
 CANDIDATS_PAR_RECHERCHE = 20
 
-OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
-OLLAMA_MODEL = "qwen3:0.6b"
+
+QDRANT_URL = os.getenv("QDRANT_URL", "http://127.0.0.1:6333")
+OLLAMA_CHAT_URL = os.getenv(
+    "OLLAMA_CHAT_URL",
+    "http://127.0.0.1:11434/api/chat",
+)
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:0.6b")
 
 
 def rechercher_passages(question: str, encodeur: SentenceTransformer) -> list:
