@@ -1,0 +1,65 @@
+name: CI-CD Kubernetes
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+    runs-on: [self-hosted, windows, x64]
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Vérifier Docker et Kubernetes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          docker info
+          minikube status -p minikube
+          kubectl config use-context minikube
+          kubectl get --raw="/readyz" --request-timeout=30s
+          kubectl get secret minio-credentials -n sysrag
+
+      - name: Construire les images
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          docker build -t sysrag-backend:local .
+          docker build -t sysrag-frontend:local .\frontend
+
+      - name: Charger les images dans Minikube
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          minikube image load sysrag-backend:local
+          minikube image load sysrag-frontend:local
+
+      - name: Appliquer les manifestes Kubernetes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          kubectl apply -f .\k8s\
+
+      - name: Redémarrer les applications
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          kubectl rollout restart deployment/api -n sysrag
+          kubectl rollout restart deployment/frontend -n sysrag
+          kubectl rollout restart deployment/worker -n sysrag
+
+      - name: Vérifier le déploiement
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          kubectl rollout status deployment/api -n sysrag --timeout=300s
+          kubectl rollout status deployment/frontend -n sysrag --timeout=180s
+          kubectl rollout status deployment/worker -n sysrag --timeout=300s
+          kubectl get pods -n sysrag
