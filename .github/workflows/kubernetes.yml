@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Vérifier Docker et Kubernetes
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           docker info
@@ -28,27 +28,27 @@ jobs:
           kubectl get secret minio-credentials -n sysrag
 
       - name: Construire les images
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           docker build -t sysrag-backend:local .
           docker build -t sysrag-frontend:local .\frontend
 
       - name: Charger les images dans Minikube
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           minikube image load sysrag-backend:local
           minikube image load sysrag-frontend:local
 
       - name: Appliquer les manifestes Kubernetes
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           kubectl apply -f .\k8s\
 
       - name: Redémarrer les applications
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           kubectl rollout restart deployment/api -n sysrag
@@ -56,7 +56,7 @@ jobs:
           kubectl rollout restart deployment/worker -n sysrag
 
       - name: Vérifier le déploiement
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           kubectl rollout status deployment/api -n sysrag --timeout=300s
