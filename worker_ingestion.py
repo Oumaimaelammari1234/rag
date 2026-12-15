@@ -42,6 +42,8 @@ client_minio = Minio(
 client_redis = Redis.from_url(
     REDIS_URL,
     decode_responses=True,
+    socket_connect_timeout=5,
+    socket_timeout=15,
 )
 
 
@@ -152,7 +154,7 @@ def demarrer_worker() -> None:
     while True:
         try:
             # BLPOP attend une tâche sans interroger Redis en continu.
-            resultat = client_redis.blpop(QUEUE_NAME, timeout=0)
+            resultat = client_redis.blpop(QUEUE_NAME, timeout=10)
 
             if resultat is None:
                 continue

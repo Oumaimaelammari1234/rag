@@ -2,7 +2,6 @@ import { useState } from "react";
 import "./App.css";
 
 const API_URL = import.meta.env.VITE_API_URL || "/api";
-
 const suggestions = [
   "Quelle est la durée normale du travail hebdomadaire ?",
   "Quels sont les droits liés à la formation continue ?",
